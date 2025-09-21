@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ERP-like Projects Dashboard</title>
+
+<!-- Bootstrap 5 -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<!-- Bootstrap Icons -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+<!-- Google Font -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+<!-- XLSX (for import/export Excel) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+  :root{
+    --bg:#f4f6fb;
+    --card:#ffffff;
+    --accent:#0d6efd;
+    --muted:#6c757d;
+    --radius:12px;
+  }
+  body{
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    background:var(--bg);
+    color:#222;
+  }
+  /* layout */
+  .app {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    gap:20px;
+    min-height:100vh;
+    padding:20px;
+  }
+  .sidebar {
+    background: linear-gradient(180deg,#0b61e6 0%, #0d6efd 80%);
+    color:#fff;
+    border-radius:var(--radius);
+    padding:18px;
+    box-shadow: 0 6px 20px rgba(13,110,253,0.15);
+  }
+  .sidebar .brand { font-weight:700; font-size:1.1rem; margin-bottom:14px; display:flex; gap:10px; align-items:center; }
+  .sidebar .nav-link { color:rgba(255,255,255,0.95); border-radius:8px; padding:8px 10px; margin-bottom:6px; display:flex; align-items:center; gap:10px;}
+  .sidebar .nav-link.active, .sidebar .nav-link:hover{ background: rgba(255,255,255,0.08); color:#fff; }
+
+  .main {
+    padding: 16px;
+  }
+  .topbar {
+    display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px;
+  }
+  .searchbox{ width:320px; max-width:40vw; }
+  .card-stats .card{ border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,0.06); }
+  .card-project{ border-radius:10px; background:var(--card); box-shadow:0 6px 20px rgba(31,45,61,0.04); }
+  .status-chip{ padding:6px 10px; border-radius:999px; font-weight:600; font-size:0.85rem; display:inline-block; }
+  .s-under{ background:#eef5ff; color:var(--accent); border:1px solid #dbeeff; }
+  .s-order{ background:#eff8f3; color:#198754; border:1px solid #cfeee0; }
+  .s-lost{ background:#fff2f2; color:#b02a37; border:1px solid #ffd9d9; }
+
+  /* table modern */
+  .table-modern thead th { background: #0d6efd; color:#fff; border: none; font-weight:600; }
+  .table-modern tbody td { vertical-align: middle; }
+  .small-muted{ color:var(--muted); font-size:0.9rem; }
+
+  /* login */
+  #loginWrap{ min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); }
+
+  /* responsive */
+  @media (max-width:900px){
+    .app{ grid-template-columns: 1fr; padding:12px; }
+    .sidebar{ display:flex; gap:10px; overflow:auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="loginWrap">
+  <div class="card p-4 shadow-sm" style="width:460px; border-radius:12px;">
+    <h4 class="mb-1">تسجيل دخول النظام</h4>
+    <p class="small-muted mb-3">أدخل اسم المستخدم وكلمة المرور للوصول إلى لوحة التحكم</p>
+    <div class="mb-3">
+      <input id="loginUser" class="form-control" placeholder="اسم المستخدم">
+    </div>
+    <div class="mb-3">
+      <input id="loginPass" type="password" class="form-control" placeholder="كلمة المرور">
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary flex-grow-1" onclick="handleLogin()">دخول</button>
+      <button class="btn btn-outline-secondary" onclick="fillDemo()">عرض تجريبي</button>
+    </div>
+    <hr class="my-3">
+    <small class="text-muted">الحسابات الافتراضية: <strong>وائل/123</strong>، <strong>هدان/123</strong>، <strong>حسن/123</strong>، مدير: <strong>admin/admin</strong></small>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="appRoot" class="app" style="display:none;">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand"><i class="bi bi-kanban-fill" style="font-size:1.25rem"></i> <span>Projects ERP</span></div>
+    <div class="mb-3 small-muted">مرحباً، <span id="sbUserName" style="font-weight:700;color:#fff"></span></div>
+
+    <div>
+      <a href="#" class="nav-link d-flex align-items-center active" onclick="showPane('dashboard')"><i class="bi bi-speedometer2"></i> لوحة التحكم</a>
+      <a href="#" class="nav-link d-flex align-items-center" onclick="showPane('projects')"><i class="bi bi-briefcase-fill"></i> المشاريع</a>
+      <a href="#" class="nav-link d-flex align-items-center" onclick="showPane('add')"><i class="bi bi-plus-circle"></i> إضافة مشروع</a>
+      <a href="#" class="nav-link d-flex align-items-center" onclick="document.getElementById('fileImport').click()"><i class="bi bi-upload"></i> استيراد من Excel</a>
+      <a href="#" class="nav-link d-flex align-items-center" onclick="exportToExcel()"><i class="bi bi-download"></i> تصدير Excel</a>
+      <a href="#" class="nav-link d-flex align-items-center" onclick="showPane('users')" id="navUsers" style="display:none;"><i class="bi bi-people-fill"></i> إدارة المستخدمين</a>
+    </div>
+
+    <div style="position:absolute; bottom:18px; left:18px; right:18px;">
+      <div class="d-flex gap-2">
+        <button class="btn btn-light w-100" onclick="logout()"><i class="bi bi-box-arrow-left"></i> خروج</button>
+      </div>
+      <small class="d-block mt-2 text-white-50">يتم حفظ البيانات محليًا (Local Storage)</small>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- TOPBAR -->
+    <div class="topbar">
+      <div>
+        <h3 id="pageTitle">لوحة التحكم</h3>
+        <div class="small-muted">عرض سريع للمشاريع وادارتها</div>
+      </div>
+
+      <div class="d-flex gap-2 align-items-center">
+        <input id="globalSearch" class="form-control searchbox" placeholder="ابحث عن مشروع أو مبيعات أو مهندس..." oninput="renderProjects()" />
+        <div class="btn-group">
+          <select id="filterStatus" class="form-select" onchange="renderProjects()">
+            <option value="all">الكل</option>
+            <option value="تحت الدراسة">تحت الدراسة</option>
+            <option value="أصبح أوردر">أصبح أوردر</option>
+            <option value="خسرنا المشروع">خسرنا المشروع</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANE: DASHBOARD -->
+    <section id="pane-dashboard">
+      <!-- stats -->
+      <div class="row mb-3 card-stats">
+        <div class="col-md-4 mb-2">
+          <div class="card under p-3 text-white d-flex align-items-center justify-content-between" style="background:linear-gradient(90deg,#2b7bff,#0d6efd);">
+            <div>
+              <div style="font-size:0.9rem">تحت الدراسة</div>
+              <div id="statUnder" style="font-size:1.5rem; font-weight:700">0</div>
+            </div>
+            <i class="bi bi-hourglass-split" style="font-size:2rem; opacity:0.9"></i>
+          </div>
+        </div>
+        <div class="col-md-4 mb-2">
+          <div class="card order p-3 text-white d-flex align-items-center justify-content-between" style="background:linear-gradient(90deg,#17bf6b,#138a45);">
+            <div>
+              <div style="font-size:0.9rem">أصبح أوردر</div>
+              <div id="statOrder" style="font-size:1.5rem; font-weight:700">0</div>
+            </div>
+            <i class="bi bi-check2-circle" style="font-size:2rem; opacity:0.9"></i>
+          </div>
+        </div>
+        <div class="col-md-4 mb-2">
+          <div class="card lost p-3 text-white d-flex align-items-center justify-content-between" style="background:linear-gradient(90deg,#ff6b6b,#d33b3b);">
+            <div>
+              <div style="font-size:0.9rem">خسرنا المشروع</div>
+              <div id="statLost" style="font-size:1.5rem; font-weight:700">0</div>
+            </div>
+            <i class="bi bi-x-circle" style="font-size:2rem; opacity:0.9"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- recent projects (cards) -->
+      <div class="row" id="recentProjects"></div>
+
+    </section>
+
+    <!-- PANE: Projects Table -->
+    <section id="pane-projects" style="display:none;">
+      <div class="card p-3 mb-3">
+        <div class="d-flex justify-content-between align-items-center">
+          <div>
+            <h5>قائمة المشاريع</h5>
+            <div class="small-muted">عرض تفصيلي مع إمكانية التعديل السريع</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <div class="table-responsive">
+          <table class="table table-modern table-striped">
+            <thead>
+              <tr>
+                <th>اسم المشروع</th>
+                <th>المبيعات</th>
+                <th>المهندس</th>
+                <th>الحالة</th>
+                <th>وقت الإضافة</th>
+                <th>وقت بدء الدراسة</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="projectsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANE: Add Project -->
+    <section id="pane-add" style="display:none;">
+      <div class="card p-3 mb-3">
+        <h5>إضافة مشروع جديد</h5>
+        <div class="row g-2 mt-2">
+          <div class="col-md-4">
+            <input id="add_name" class="form-control" placeholder="اسم المشروع">
+          </div>
+          <div class="col-md-3">
+            <select id="add_sales" class="form-select"></select>
+          </div>
+          <div class="col-md-3">
+            <select id="add_engineer" class="form-select">
+              <option value="">- اختر مهندس -</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <select id="add_status" class="form-select">
+              <option value="تحت الدراسة">تحت الدراسة</option>
+              <option value="أصبح أوردر">أصبح أوردر</option>
+              <option value="خسرنا المشروع">خسرنا المشروع</option>
+            </select>
+          </div>
+        </div>
+        <div class="mt-3">
+          <button class="btn btn-primary" onclick="addProjectFromForm()">إضافة مشروع</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANE: Users (manager only) -->
+    <section id="pane-users" style="display:none;">
+      <div class="card p-3 mb-3">
+        <h5>إدارة المستخدمين</h5>
+        <div class="row g-2 mt-2 align-items-center">
+          <div class="col-md-3">
+            <input id="new_user" class="form-control" placeholder="اسم المستخدم جديد">
+          </div>
+          <div class="col-md-3">
+            <input id="new_pass" class="form-control" placeholder="كلمة المرور">
+          </div>
+          <div class="col-md-3">
+            <select id="new_role" class="form-select">
+              <option value="sales">مبيعات</option>
+              <option value="engineer">مهندس</option>
+              <option value="manager">مدير</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <button class="btn btn-warning" onclick="createUser()">إضافة مستخدم</button>
+          </div>
+        </div>
+        <hr>
+        <div id="usersList"></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- hidden file input for import -->
+<input id="fileImport" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleFile(event)">
+
+<!-- Edit Modal -->
+<div class="modal" tabindex="-1" id="editModal">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;">
+      <div class="modal-header">
+        <h5 class="modal-title">تعديل مشروع</h5>
+        <button type="button" class="btn-close" onclick="closeEdit()"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2"><input id="edit_name" class="form-control" placeholder="اسم المشروع"></div>
+        <div class="mb-2"><select id="edit_sales" class="form-select"></select></div>
+        <div class="mb-2"><select id="edit_engineer" class="form-select"></select></div>
+        <div class="mb-2"><select id="edit_status" class="form-select">
+          <option value="تحت الدراسة">تحت الدراسة</option>
+          <option value="أصبح أوردر">أصبح أوردر</option>
+          <option value="خسرنا المشروع">خسرنا المشروع</option>
+        </select></div>
+        <div class="small-muted">قيمة وقت البدء تتحدث تلقائيًا عند تحويل الحالة إلى "تحت الدراسة"</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeEdit()">إلغاء</button>
+        <button class="btn btn-primary" onclick="saveEdit()">حفظ التغييرات</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* -------------------------
+   DATA (users + projects)
+   ------------------------- */
+let users = [
+  {username:"وائل", password:"123", role:"sales"},
+  {username:"هدان", password:"123", role:"sales"},
+  {username:"عماد", password:"123", role:"sales"},
+  {username:"فيصل", password:"123", role:"sales"},
+  {username:"حسن", password:"123", role:"engineer"},
+  {username:"مصطفي", password:"123", role:"engineer"},
+  {username:"احمد", password:"123", role:"engineer"},
+  {username:"admin", password:"admin", role:"manager"}
+];
+
+// projects stored as array of objects {name,sales,engineer,status,timeAdded,startStudy}
+let projects = JSON.parse(localStorage.getItem("erp_projects_v1")) || [];
+
+/* -------------------------
+   UI helpers & navigation
+   ------------------------- */
+let currentUser = null;
+function showApp(){ document.getElementById('loginWrap').style.display='none'; document.getElementById('appRoot').style.display='grid'; }
+function showLogin(){ document.getElementById('loginWrap').style.display='flex'; document.getElementById('appRoot').style.display='none'; }
+function showPane(p){
+  document.getElementById('pane-dashboard').style.display='none';
+  document.getElementById('pane-projects').style.display='none';
+  document.getElementById('pane-add').style.display='none';
+  document.getElementById('pane-users').style.display='none';
+  document.getElementById('pageTitle').innerText = (p==='dashboard'?'لوحة التحكم': p==='projects'?'المشاريع': p==='add'?'إضافة مشروع':'إدارة المستخدمين');
+  document.getElementById('pane-'+p).style.display='block';
+}
+
+/* -------------------------
+   AUTH
+   ------------------------- */
+function handleLogin(){
+  const u = document.getElementById('loginUser').value.trim();
+  const p = document.getElementById('loginPass').value.trim();
+  const user = users.find(x=>x.username===u && x.password===p);
+  if(!user){ alert('اسم المستخدم أو كلمة المرور غير صحيحة'); return; }
+  currentUser = user;
+  document.getElementById('sbUserName').innerText = user.username;
+  // show manage users only to manager
+  document.getElementById('navUsers').style.display = user.role==='manager' ? 'block':'none';
+  // fill select lists
+  fillSalesSelects();
+  fillEngineersSelect();
+  // show interface
+  showApp();
+  showPane('dashboard');
+  renderAll();
+}
+
+function logout(){
+  currentUser = null;
+  showLogin();
+}
+
+/* quick demo filler */
+function fillDemo(){
+  document.getElementById('loginUser').value = 'admin';
+  document.getElementById('loginPass').value = 'admin';
+}
+
+/* -------------------------
+   PROJECTS CRUD & render
+   ------------------------- */
+function saveProjects(){ localStorage.setItem('erp_projects_v1', JSON.stringify(projects)); }
+
+function addProjectFromForm(){
+  const name = document.getElementById('add_name').value.trim();
+  const sales = document.getElementById('add_sales').value;
+  const engineer = document.getElementById('add_engineer').value || "-";
+  const status = document.getElementById('add_status').value;
+  if(!name || !sales){ alert('اكمل اسم المشروع واختار المبيعات'); return; }
+  const now = new Date().toLocaleString();
+  const startStudy = status==='تحت الدراسة' ? now : "-";
+  projects.unshift({name,sales,engineer,status,timeAdded:now,startStudy});
+  saveProjects();
+  clearAddForm();
+  renderAll();
+  alert('تم إضافة المشروع');
+}
+function clearAddForm(){ document.getElementById('add_name').value=''; }
+
+/* Rendering - dashboard cards + table */
+function renderAll(){
+  renderStats();
+  renderRecentCards();
+  renderTable();
+  renderUsersList();
+}
+
+function renderStats(){
+  const filter = document.getElementById('filterStatus').value;
+  let arr = filteredProjectsArray();
+  let u = arr.filter(x=>x.status==='تحت الدراسة').length;
+  let o = arr.filter(x=>x.status==='أصبح أوردر').length;
+  let l = arr.filter(x=>x.status==='خسرنا المشروع').length;
+  document.getElementById('statUnder').innerText = u;
+  document.getElementById('statOrder').innerText = o;
+  document.getElementById('statLost').innerText = l;
+}
+
+/* recent cards: show top 6 projects visible to user & matching search/filter */
+function renderRecentCards(){
+  const container = document.getElementById('recentProjects');
+  container.innerHTML = '';
+  const arr = filteredProjectsArray();
+  const visible = arr.slice(0,9);
+  visible.forEach((p,i)=>{
+    const chip = statusChip(p.status);
+    container.innerHTML += `
+      <div class="col-md-4 mb-3">
+        <div class="card card-project p-3">
+          <div class="d-flex justify-content-between align-items-start">
+            <div>
+              <h6 style="margin:0">${escapeHtml(p.name)}</h6>
+              <div class="small-muted" style="font-size:0.9rem">المبيعات: <strong>${escapeHtml(p.sales)}</strong> • المهندس: <strong>${escapeHtml(p.engineer)}</strong></div>
+            </div>
+            <div>${chip}</div>
+          </div>
+          <div class="mt-2 small-muted">وقت الإضافة: ${p.timeAdded} <br> بداية الدراسة: ${p.startStudy}</div>
+          <div class="mt-2 d-flex gap-2">
+            <button class="btn btn-sm btn-outline-primary" onclick="openEdit(${getProjectIndex(p)})"><i class="bi bi-pencil"></i> تعديل</button>
+            <div class="dropdown ms-auto">
+              <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">الحالة</button>
+              <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="#" onclick="changeStatus(${getProjectIndex(p)}, 'تحت الدراسة')">تحت الدراسة</a></li>
+                <li><a class="dropdown-item" href="#" onclick="changeStatus(${getProjectIndex(p)}, 'أصبح أوردر')">أصبح أوردر</a></li>
+                <li><a class="dropdown-item" href="#" onclick="changeStatus(${getProjectIndex(p)}, 'خسرنا المشروع')">خسرنا المشروع</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+}
+
+/* projects table (detailed) */
+function renderTable(){
+  const tbody = document.getElementById('projectsTableBody');
+  tbody.innerHTML = '';
+  const arr = filteredProjectsArray();
+  arr.forEach((p,i)=>{
+    const chip = statusChip(p.status);
+    const idx = getProjectIndex(p);
+    tbody.innerHTML += `
+      <tr>
+        <td style="min-width:220px">${escapeHtml(p.name)}</td>
+        <td>${escapeHtml(p.sales)}</td>
+        <td>${escapeHtml(p.engineer)}</td>
+        <td>${chip}</td>
+        <td class="small-muted">${p.timeAdded}</td>
+        <td class="small-muted">${p.startStudy}</td>
+        <td>
+          <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-outline-primary" onclick="openEdit(${idx})"><i class="bi bi-pencil"></i></button>
+            <select class="form-select form-select-sm" style="width:170px" onchange="changeStatus(${idx}, this.value)">
+              <option value="تحت الدراسة" ${p.status==='تحت الدراسة'?'selected':''}>تحت الدراسة</option>
+              <option value="أصبح أوردر" ${p.status==='أصبح أوردر'?'selected':''}>أصبح أوردر</option>
+              <option value="خسرنا المشروع" ${p.status==='خسرنا المشروع'?'selected':''}>خسرنا المشروع</option>
+            </select>
+            <button class="btn btn-sm btn-outline-danger" onclick="deleteProject(${idx})"><i class="bi bi-trash"></i></button>
+          </div>
+        </td>
+      </tr>
+    `;
+  });
+}
+
+/* status UI chip */
+function statusChip(status){
+  if(status==='تحت الدراسة') return `<span class="status-chip s-under">تحت الدراسة</span>`;
+  if(status==='أصبح أوردر') return `<span class="status-chip s-order">أصبح أوردر</span>`;
+  return `<span class="status-chip s-lost">خسرنا المشروع</span>`;
+}
+
+/* -------------------------
+   Filtering + searching + visibility rules
+   ------------------------- */
+function filteredProjectsArray(){
+  const search = (document.getElementById('globalSearch')?.value || '').toLowerCase();
+  const filter = document.getElementById('filterStatus')?.value || 'all';
+  // apply visibility (sales sees only their projects)
+  const base = projects.filter(p=>{
+    if(!currentUser) return false;
+    if(currentUser.role==='sales' && p.sales !== currentUser.username) return false;
+    return true;
+  });
+  // apply filter
+  let arr = base.filter(p=>{
+    if(filter!=='all' && p.status !== filter) return false;
+    if(search){
+      return p.name.toLowerCase().includes(search) || p.sales.toLowerCase().includes(search) || (p.engineer||'').toLowerCase().includes(search);
+    }
+    return true;
+  });
+  // keep order as stored (newest first)
+  return arr;
+}
+
+/* utility to find real index in projects array (because filtered slice uses same objects)
+   We'll use indexOf on object reference, but to be safe find by unique combination */
+function getProjectIndex(p){
+  return projects.findIndex(x=> x.timeAdded===p.timeAdded && x.name===p.name && x.sales===p.sales);
+}
+
+/* -------------------------
+   Edit & change status & delete
+   ------------------------- */
+let editingIndex = -1;
+function openEdit(index){
+  if(index<0) return;
+  editingIndex = index;
+  const p = projects[index];
+  document.getElementById('edit_name').value = p.name;
+  fillSalesSelectTo('edit_sales', p.sales);
+  fillEngineersSelectTo('edit_engineer', p.engineer);
+  document.getElementById('edit_status').value = p.status;
+  // show modal
+  var modal = new bootstrap.Modal(document.getElementById('editModal'));
+  modal.show();
+}
+function closeEdit(){ var modalEl = document.getElementById('editModal'); var m = bootstrap.Modal.getInstance(modalEl); if(m) m.hide(); editingIndex=-1; }
+function saveEdit(){
+  if(editingIndex<0) return;
+  const name = document.getElementById('edit_name').value.trim();
+  const sales = document.getElementById('edit_sales').value;
+  const engineer = document.getElementById('edit_engineer').value || "-";
+  const status = document.getElementById('edit_status').value;
+  if(!name || !sales){ alert('اكمل الاسم واختار المبيعات'); return; }
+  const p = projects[editingIndex];
+  p.name = name; p.sales = sales; p.engineer = engineer;
+  // if startStudy not set and new status is تَحت الدراسة -> set it
+  if(status==='تحت الدراسة' && p.startStudy==='-') p.startStudy = new Date().toLocaleString();
+  p.status = status;
+  saveProjects();
+  closeEdit();
+  renderAll();
+}
+
+/* change status quick */
+function changeStatus(index,newStatus){
+  if(index<0) return;
+  const p = projects[index];
+  p.status = newStatus;
+  if(newStatus==='تحت الدراسة' && (!p.startStudy || p.startStudy==='-')) p.startStudy = new Date().toLocaleString();
+  saveProjects();
+  renderAll();
+}
+
+/* delete project */
+function deleteProject(index){
+  if(!confirm('هل أنت متأكد من حذف المشروع؟')) return;
+  projects.splice(index,1);
+  saveProjects();
+  renderAll();
+}
+
+/* -------------------------
+   Users management (manager only)
+   ------------------------- */
+function createUser(){
+  if(currentUser.role!=='manager'){ alert('غير مسموح'); return; }
+  const u = document.getElementById('new_user').value.trim();
+  const p = document.getElementById('new_pass').value.trim();
+  const r = document.getElementById('new_role').value;
+  if(!u || !p){ alert('اكمل الحقول'); return; }
+  if(users.find(x=>x.username===u)){ alert('اسم المستخدم موجود'); return; }
+  users.push({username:u,password:p,role:r});
+  document.getElementById('new_user').value=''; document.getElementById('new_pass').value='';
+  fillSalesSelects(); renderUsersList();
+  alert('تم إضافة المستخدم');
+}
+
+function renderUsersList(){
+  if(currentUser?.role!=='manager'){ document.getElementById('usersList').innerHTML=''; return; }
+  const div = document.getElementById('usersList');
+  div.innerHTML = '<table class="table"><thead><tr><th>المستخدم</th><th>الدور</th><th>إجراءات</th></tr></thead><tbody>' +
+    users.map((u,i)=>`<tr><td>${escapeHtml(u.username)}</td><td>${u.role}</td><td><button class="btn btn-sm btn-danger" onclick="removeUser(${i})">حذف</button></td></tr>`).join('') +
+    '</tbody></table>';
+}
+function removeUser(i){
+  if(!confirm('حذف المستخدم سيؤثر على المشاريع المسندة له. أكيد؟')) return;
+  users.splice(i,1);
+  renderUsersList();
+  fillSalesSelects();
+}
+
+/* -------------------------
+   selects population helpers
+   ------------------------- */
+function fillSalesSelects(){
+  const sales = users.filter(u=>u.role==='sales').map(u=>u.username);
+  const add_sales = document.getElementById('add_sales');
+  add_sales.innerHTML = '<option value="">- اختر مبيعات -</option>';
+  sales.forEach(s=> add_sales.innerHTML += `<option>${s}</option>`);
+  // for edit modal also fill
+  fillSalesSelectTo('edit_sales');
+}
+function fillSalesSelectTo(id, selected){
+  const el = document.getElementById(id);
+  el.innerHTML = '';
+  const sales = users.filter(u=>u.role==='sales').map(u=>u.username);
+  if(sales.length===0) el.innerHTML = '<option value="">لا يوجد مبيعات</option>';
+  sales.forEach(s=> el.innerHTML += `<option ${selected===s?'selected':''}>${s}</option>`);
+}
+
+function fillEngineersSelect(){
+  const engs = users.filter(u=>u.role==='engineer').map(u=>u.username);
+  const sel = document.getElementById('add_engineer');
+  sel.innerHTML = '<option value="">- اختياري: مهندس -</option>';
+  engs.forEach(e=> sel.innerHTML += `<option>${e}</option>`);
+  fillEngineersSelectTo('edit_engineer');
+}
+function fillEngineersSelectTo(id, selected){
+  const el = document.getElementById(id);
+  el.innerHTML = '';
+  const engs = users.filter(u=>u.role==='engineer').map(u=>u.username);
+  if(engs.length===0) el.innerHTML = '<option value="">لا يوجد مهندسين</option>';
+  engs.forEach(e=> el.innerHTML += `<option ${selected===e?'selected':''}>${e}</option>`);
+}
+
+/* -------------------------
+   Import / Export Excel
+   ------------------------- */
+function exportToExcel(){
+  // apply visibility: sales only own
+  const arr = projects.filter(p=>{
+    if(currentUser.role==='sales') return p.sales===currentUser.username;
+    return true;
+  });
+  const ws = XLSX.utils.json_to_sheet(arr);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Projects');
+  XLSX.writeFile(wb, 'projects_export.xlsx');
+}
+
+/* file import handler */
+function handleFile(e){
+  const f = e.target.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = function(evt){
+    const data = evt.target.result;
+    const wb = XLSX.read(data, {type:'binary'});
+    const sheetName = wb.SheetNames[0];
+    const sheet = wb.Sheets[sheetName];
+    const json = XLSX.utils.sheet_to_json(sheet, {defval:''});
+    // expect columns: name, sales, engineer, status, timeAdded, startStudy  (flexible)
+    json.forEach(row=>{
+      const name = row.name || row['اسم المشروع'] || row['Project'] || row['project'] || row['Name'] || '';
+      const sales = row.sales || row['المبيعات'] || row['Sales'] || '';
+      const engineer = row.engineer || row['المهندس'] || row['Engineer'] || '-';
+      const status = row.status || row['الحالة'] || 'تحت الدراسة';
+      const timeAdded = row.timeAdded || row['وقت الإضافة'] || new Date().toLocaleString();
+      const startStudy = row.startStudy || row['وقت بدء الدراسة'] || (status==='تحت الدراسة'? timeAdded : '-');
+      if(name && sales) projects.push({name,sales,engineer,status,timeAdded,startStudy});
+    });
+    saveProjects();
+    renderAll();
+    alert('تم استيراد الملف');
+  }
+  reader.readAsBinaryString(f);
+  // reset input
+  e.target.value='';
+}
+
+/* -------------------------
+   utilities
+   ------------------------- */
+function escapeHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* get index by unique composite */
+function getIndexByComposite(name,sales,timeAdded){
+  return projects.findIndex(p=>p.name===name && p.sales===sales && p.timeAdded===timeAdded);
+}
+
+/* -------------------------
+   Misc: open modal helper
+   ------------------------- */
+function openEditByObject(p){
+  const idx = getProjectIndex(p);
+  if(idx>=0) openEdit(idx);
+}
+
+/* -------------------------
+   INITIALIZATION ON LOAD
+   ------------------------- */
+window.addEventListener('load', ()=>{
+  // if no projects, add a sample (one-time)
+  if(projects.length===0){
+    // keep empty; user may import
+  }
+  // attach bootstrap JS (already available via CDN)
+  // show login screen by default
+  showLogin();
+  // populate selects based on users
+  fillSalesSelects();
+  fillEngineersSelect();
+});
+
+/* ensure render when search/filter changes */
+document.getElementById('globalSearch')?.addEventListener('input', ()=> renderAll());
+document.getElementById('filterStatus')?.addEventListener('change', ()=> renderAll());
+
+</script>
+
+<!-- Bootstrap JS bundle -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
